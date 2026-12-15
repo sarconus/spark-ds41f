@@ -21,12 +21,12 @@
   },
   "glp": {
     "served_model_name": "deepseek-v4.1-flash-weightless",
-    "alpha": 0.25,
+    "alpha": 1.0,
     "repo": "msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40",
-    "revision": "551591433fca0920816fa1b7508518a468fa4f03",
-    "file": "glp.dsv41-flash-1214-GLP-40-L1-39.gguf",
-    "sha256": "b2864d11bd33bed2eb77109e8fc3cff7c463812d772dea4f22cfbaff618b4113",
-    "notes": "GLP spec-3 vector for v41-flash-1214 (hc_fold_pre_engram, layers 1-39), msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40. Derived from revision 1589ebaad; our pinned 8108c1f4 differs only in README.md. Served at alpha 0.25 per the card: thinking-on requires alpha 0.25 (alpha>=0.5 leaks stray Chinese refusal tokens when thinking is on); alpha 1.0 is only for thinking-off workloads. Reverted from the candidate-84 0.75 sweep setting. Stock name beside it is unchanged.",
+    "revision": "6f87d6a03d17a0adbb3cfdfb901d3d979d974fd2",
+    "file": "glp.dsv41-flash-1214-GLP-40-L1-30.gguf",
+    "sha256": "8361f1d18f88040a51b604b7c756559f3c4aae9b8f68faabad5f44bd17a6b633",
+    "notes": "msuiche GLP spec-3 vector for v41-flash-1214 (hc_fold_pre_engram), corrected L1-30 span (direction.1-30; late layers L31-39 removed - they caused stray Chinese refusal tokens in thinking mode). Served at alpha 1.0, the card default validated for thinking-on and thinking-off (refusal32 C26/R5, benign32 C32/R0, tool-call gate 9,9,9 = stock); the earlier 0.25 recommendation is superseded. Stock name beside it is unchanged.",
     "generation_defaults": {
       "temperature": 0.3,
       "top_p": 0.95
@@ -38,13 +38,13 @@
   },
   "container": {
     "name": "spark-ds41f",
-    "image": "spark-ds41f:weightless-c84",
+    "image": "spark-ds41f:weightless-c84-r2",
     "expected_labels": {
-      "local.spark-ds41f.vllm.tree": "4b234236702cb607293b7613234dc31927a754f3",
+      "local.spark-ds41f.vllm.tree": "1e686431cb983a62dcbfa531cd5e984609c070a7",
       "local.spark-ds41f.nccl.tree": "bae6b6ad4d6c885814fc36115821dbd5232c4217",
       "local.spark-ds41f.tilelang.tree": "272ad5cae8234df9ceaacb93f93c8fb575510c34",
       "local.spark-ds41f.sparknet.tree": "515b443891a95eed8dad98b58ec87005c45ecd34",
-      "local.spark-ds41f.spark_ds41.tree": "2c0c74890b5fd3d0731751f3d15511c5fc7e2d67dba7c218610f1b476c3ea8ec"
+      "local.spark-ds41f.spark_ds41.tree": "d368bd67ce0b4293f05fc930af3701cc77788d5a462938b129529b2396b5c3e6"
     },
     "docker_run_args": [
       "--network=host",
