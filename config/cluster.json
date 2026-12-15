@@ -21,12 +21,12 @@
   },
   "glp": {
     "served_model_name": "deepseek-v4.1-flash-weightless",
-    "alpha": 1.0,
+    "alpha": 0.25,
     "repo": "msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40",
     "revision": "551591433fca0920816fa1b7508518a468fa4f03",
     "file": "glp.dsv41-flash-1214-GLP-40-L1-39.gguf",
     "sha256": "b2864d11bd33bed2eb77109e8fc3cff7c463812d772dea4f22cfbaff618b4113",
-    "notes": "GLP spec-3 vector for v41-flash-1214 (hc_fold_pre_engram, layers 1-39, alpha_default 1.0), msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40. Derived from revision 1589ebaad; our pinned 8108c1f4 differs only in README.md. Served at alpha 1.0; the stock name beside it is unchanged.",
+    "notes": "GLP spec-3 vector for v41-flash-1214 (hc_fold_pre_engram, layers 1-39), msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40. Derived from revision 1589ebaad; our pinned 8108c1f4 differs only in README.md. Served at alpha 0.25 per the card: thinking-on requires alpha 0.25 (alpha>=0.5 leaks stray Chinese refusal tokens when thinking is on); alpha 1.0 is only for thinking-off workloads. Stock name beside it is unchanged.",
     "generation_defaults": {
       "temperature": 0.3,
       "top_p": 0.95
