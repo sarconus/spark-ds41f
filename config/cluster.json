@@ -19,13 +19,26 @@
       "notes": "DeepSeek-V4.1-Flash-1214, revision 8108c1f477ea07125394e8be834696f6f9b13cfe (2026-12-14): updated weights; config, tokenizer and tensor names unchanged. Its blobs link into the hub's shared store, so the hub is mounted."
     }
   },
+  "glp": {
+    "served_model_name": "deepseek-v4.1-flash-weightless",
+    "alpha": 1.0,
+    "repo": "msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40",
+    "revision": "6f87d6a03d17a0adbb3cfdfb901d3d979d974fd2",
+    "file": "glp.dsv41-flash-1214-GLP-40-L1-30.gguf",
+    "sha256": "8361f1d18f88040a51b604b7c756559f3c4aae9b8f68faabad5f44bd17a6b633",
+    "notes": "msuiche GLP spec-3 vector for v41-flash-1214 (hc_fold_pre_engram), corrected L1-30 span (direction.1-30; late layers L31-39 removed - stray Chinese refusal tokens in thinking mode). Served at alpha 1.0, the card default validated for thinking-on and thinking-off (refusal32 C26/R5, benign32 C32/R0, tool-call gate 9,9,9 = stock); the earlier 0.25 recommendation is superseded. Stock name beside it is unchanged.",
+    "generation_defaults": {
+      "temperature": 0.3,
+      "top_p": 0.95
+    }
+  },
   "generation_defaults": {
     "temperature": 1.0,
     "top_p": 1.0
   },
   "container": {
     "name": "spark-ds41f",
-    "image": "spark-ds41f:1214",
+    "image": "spark-ds41f:weightless-1214-glp",
     "expected_labels": {
       "local.spark-ds41f.vllm.tree": "4b234236702cb607293b7613234dc31927a754f3",
       "local.spark-ds41f.nccl.tree": "bae6b6ad4d6c885814fc36115821dbd5232c4217",
