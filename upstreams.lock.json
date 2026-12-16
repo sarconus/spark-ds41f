@@ -11,12 +11,12 @@
       "revision": "f07ca06331e194be6b7ef56504f38a0f258535ee",
       "revision_url": "https://github.com/vllm-project/vllm/commit/f07ca06331e194be6b7ef56504f38a0f258535ee",
       "role": "serving source: canonical vllm-project/vllm at CUDA 13.5 nightly f07ca06331e1 (v0.35.0 superset) with 24 thin integration seam patches; Spark runtime code lives in packages/spark_ds41",
-      "patch_series": "experiments/2026-10-26-spark-ds41f-candidate/candidate-84/vllm/series",
+      "patch_series": "experiments/2026-10-26-spark-ds41f-candidate/candidate-85/vllm/series",
       "prebuilt_native": true,
-      "patch_count": 31,
-      "patch_head": "79d98aad13afe144a3ec613b93603b4dd29ecee7",
-      "expected_tree": "1e686431cb983a62dcbfa531cd5e984609c070a7",
-      "patchset_sha256": "d4d4baff85c633da35d22dbf151fe742a31ebb54d28d6b12391a2ba31088d0fc"
+      "patch_count": 32,
+      "patch_head": "06aec9a51cbe57568af199007e46bd3ca0b278be",
+      "expected_tree": "8f0bdeb3b11a71415c417d23f76a29dfd3812eee",
+      "patchset_sha256": "5c367af9bccf103d141ffd4973b9ff8c30b201650fc5fd4d7eeb6921bdb84829"
     },
     "vllm_base_image": {
       "kind": "oci",
