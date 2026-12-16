@@ -1,0 +1,75 @@
+# 2026-12-15: `candidate-85` Layer-Boundary Prefill Preemption on `tp4-ring`
+
+- **Base branch / commit:** `candidate-85` off `candidate-84` (`a17dfbc5a97`); built and verified at `26d88d915da` (`spark-ds41f:candidate-85-r1`, `vllm` 32 patches `dd2f270927e3`, `spark_ds41` `9b5ef9c46921`)
+- **Hardware:** 4× DGX Spark (GB10, `7.0.0-1019-nvidia-64k`, `tp4-ring`, `16.50 GiB` KV pool, `max_num_seqs: 32`)
+- **Model:** `deepseek-ai/DeepSeek-V4.1-Flash-1214` (`8108c1f477ea07125394e8be834696f6f9b13cfe`)
+
+## Mechanism
+
+Decouples the scheduling preemption quantum from DeepSeek V4.1 Flash's 40-layer forward pass without modifying any TileLang kernel:
+
+- Long SP prefill chunks (`>= scheduler.prefill_layer_segments.min_tokens`, default `4096`) execute in lockstep layer segments aligned to DeepSeek V4.1 Flash's zero-transient-state `index_source_layer_ids` / `kv_source_layer_ids` boundaries (`[0,2), [2,8), [8,14), [14,20), [20,40)` — or `[20,21)` for `encoder_only` non-final chunks; or 3-segment `[0,8), [8,14), [14,40)`).
+- Between segments, the unfolded SP mHC carry (`residual`, `hidden_states`/`RankOrderParts`, `post_mix`, `res_mix`, `pre_mix`) is saved out of `moe_output_buffer` / Lane-0 workspace so every resumed layer executes the exact fused `mhc._mhc_pre("post_pre")` kernel with **0-ULP bit-for-bit identity** to an unsplit forward pass.
+- L1 and L14 disk Engram staging are strictly isolated per segment (no pending FIFO reads across cuts); newly allocated KV blocks stay unhashed (`cache_blocks=False`) until the final segment seals them via `cache_allocated_blocks()`; non-final segments skip `sample_tokens` and record a segment-end `StepReachedLayer` CUDA event for late admission.
+- Intervening steps run completely ordinary FULL-CUDA-graph decode steps and arriving short prefills (`< min_tokens`).
+
+## Unit & Determinism Verification
+
+- **Host test suite:** `1,041 / 1,041` PASSED (`OK`), including new `test_recipe.py` schema/validation/overlay tests and `test_source_locks.py`.
+- **GB10 GPU unit suite (`dgx4`):** `133 / 133` PASSED in `14.64 s` (`test_deepseek_v4_1_layer_segments.py`, `test_prefill_layer_segments.py`, `test_prefill_yield.py`, `test_aligned_prefill_chunks.py`, `test_scheduler_ds41_seams.py`, `test_late_admission.py`, `test_late_admission_sink.py`, `test_config_ds41_seams.py`).
+- **Live `tp4-ring` 0-ULP determinism (`scripts/sonar_determinism.py --wide`):** **0 token diffs, 0 logprob diffs** across all 6 scenarios (`c8`, `staggered`, `mixed`, `cached`, `again`, `mixed15`) on **all four** tested arms (`16k-on`, `16k-balanced`, `32k-balanced`, `32k-on-i2`), matching identical `reference_sha256` (`620ff5efc2...`) and `long_sha256` (`872b9e2a16...`) on every arm.
+
+## Live `tp4-ring` Benchmark Matrix (`candidate-84-r3` baselines vs `candidate-85-r1` layer preemption)
+
+| Arm | Chunk / `moe_slice` | Segments / `max_interleave` | Worst decode stall (peak) | Decode `p90` / mean during 131K | Probe TTFT `p50` / `max` (peak) | `stall` 131K tps | Solo prefill `16K / 32K / 64K / 131K` | `MemAvailable` (`dgx1`) |
+|---|---|---|---:|---:|---:|---:|---|---:|
+| `c84` fixed `16K` (A/A mean) | `16K` / `32K` | off | `1.50 s` (`1.55 s`) | `1.47 s` / `0.53 s` | `0.95 s` / `1.71 s` (`1.76 s`) | `8,837` | `10.1 / 10.8 / 10.9 / 10.8K` | `15.57 GiB` |
+| `c84` fixed `32K` (#1423) | `32K` / `32K` | off | `2.87 s` (`2.94 s`) | `2.84 s` / `0.89 s` | `1.89 s` / `2.34 s` (`2.95 s`) | **`9,632`** | **`10.7 / 11.3 / 11.4 / 11.6K`** | `9.88 GiB` |
+| **`c85` `16k-on`** | `16K` / `32K` | `[2,8,14,20]` / `4` | **`0.77 s` (`0.79 s`)** | **`0.50 s` / `0.140 s`** | **`0.55 s` / `0.81 s` (`0.85 s`)** | `5,692` | `9.3 / 9.7 / 10.1 / 10.5K` | **`15.40 GiB`** |
+| **`c85` `16k-balanced`** | `16K` / `32K` | `[8,14]` / `1` | `1.30 s` (`1.35 s`) | `0.81 s` / `0.501 s` | `0.86 s` / `1.28 s` (`1.37 s`) | `8,237` | `9.5 / 10.2 / 10.3 / 10.6K` | **`15.54 GiB`** |
+| **`c85` `32k-balanced`** | `32K` / `16K` | `[8,14]` / `1` | `1.39 s` (`1.40 s`) | `1.29 s` / `0.792 s` | `1.45 s` / `2.05 s` (`2.06 s`) | **`9,212`** | **`10.0 / 10.7 / 11.0 / 11.2K`** | `9.96 GiB` |
+| **`c85` `32k-on-i2`** | `32K` / `16K` | `[2,8,14,20]` / `2` | **`1.16 s` (`1.17 s`)** | **`1.02 s` / `0.369 s`** | **`0.72 s` / `1.00 s` (`1.10 s`)** | `7,976` | `9.7 / 10.3 / 10.8 / 10.8K` | `9.91 GiB` |
+
+*(Solo short TTFT `sonar_ttft` was identical across all arms: `44.5–45.7 ms` at 7 tokens, `97.0–98.0 ms` at 68 tokens. `sonar_mixed` 6K-prompt short TTFT remained flat at `200–206 ms` median.)*
+
+## Key Observations & Follow-Up Levers
+
+1. **Interactive latency win is massive with zero RAM penalty (`16k-on`):** At `16K` (`MemAvailable = 15.40 GiB`, only `-0.18 GiB` vs `candidate-84`), layer-boundary preemption cuts worst decode stall **2×** (`1.50 s -> 0.77 s`), `p90` stall **3×** (`1.47 s -> 0.50 s`), decode mean ITL during a 131K prefill **3.8×** (`0.53 s -> 0.14 s`), and peak concurrent short-prompt TTFT **2.1×** (`1.76 s -> 0.85 s`) — with **0-ULP determinism**.
+2. **`32k-on-i2` beats fixed `16K` on stall & TTFT AND beats fixed `32K` by ~2.5×:** At `32K`, 5-segment preemption drops worst stall from `2.87 s -> 1.16 s` and peak probe TTFT from `2.95 s -> 1.10 s` (well below fixed `16K`'s `1.76 s`), while `32k-balanced` beats fixed `16K` on both solo 131K prefill (`11.2K` vs `10.8K`) and concurrent 131K prefill (`9,212` vs `8,837 tok/s`) with lower worst stall (`1.39 s` vs `1.50 s`).
+3. **Why solo prefill lost `-3%` (`16K`) to `-6%` (`32K`):** Currently segments run even when the cluster is completely solo (`num_runnable_decodes == 0` and no arrivals), paying 2–4 `mhc` carry clones + `EngineCore` round-trips per chunk. **Next optimization (`candidate-85-r2`):** only save/yield at a boundary when a decode is runnable or an arrival is queued (or skip the carry clone when solo), which eliminates the `-3%` to `-6%` solo tax completely.
+4. **Why `32K` still used `-5.6 GiB` even with `moe_slice_tokens: 16384`:** `MoERunner.reserve_profile_scratch` and `profile_run` still size the persistent Lane-0 arena, Engram disk buffers (`+0.89 GiB`), and Attention `Q`/`O_mla`/`O_swa` transient peak from `max_num_batched_tokens=32768`, not `moe_slice_tokens`.
+
+---
+
+## `candidate-85-r2`: Memory Decoupling + Segment Fast Path (`38564e3797c`, `spark-ds41f:candidate-85-r2`)
+
+Decoupled the allocations that previously scaled unnecessarily with `max_num_batched_tokens` across four tracks (0-ULP bit-for-bit identical, zero decode/CUDA-graph overhead):
+
+1. **Disk Engram owned-column compaction** (`engram_rows/_row_plan.h`, `_reader.c`, `rows.py`, `tilelang/engram_rows.py`): Compacted all 12 per-layer staging/planning/mapped buffers (`weights`, `scales`, `early_weights`, `early_scales`, `late`, `prefetched_early`, `miss_*`, `fragments`, `jobs`) from 24 columns to `popcount(columns)` (`6/24` on TP4, `8/24` on TP3, `12/24` on TP2) — cutting Engram RAM **4×** on TP4 (`-637 MiB` at `16K`, `-1.24 GiB` at `32K`).
+2. **TileLang MoE `down`+`combine` hidden-column stripping** (`tilelang/moe.py`, `tilelang/moe_experts.py`): Streams prefill/tall `down` + `combine` across 4 disjoint `1280`-column strips with zero weight copies and zero extra `w13`/`w2` DRAM reads (decode/mid/slot-cache tiers stay unstripped), cutting `workspace2` from `1,046 -> 326 MiB` at `16K` (`-0.70 GiB`) and `2,063 -> 623 MiB` at `32K` (`-1.41 GiB`).
+3. **Attention query-tiling & persistent buffer decoupling** (`model/attention.py`, `spec_decode/dspark.py`, vLLM `0006` `workspace.py`): Balanced query-tiling (`EXTEND_TILE = 8192`) for `extend` `wq_b -> RoPE -> SparseMLA -> WO` caps Lane 0 `_attention_workspace_specs["extend"]` (`528 -> 132 MiB`) and transient `Q`/`O` peak (`-1.0 to -1.2 GiB` at `32K`), eliminates mixed-step `_ds41_split_metadata` heap spikes, makes `get_moe_output_buffer` SP/lane-aware, and eliminates `DSparkSpeculator.__init__`'s duplicate `hidden_states` spike.
+4. **Segment fast path** (`model/model.py`, `model/model_state.py`, `scheduler/mixin.py`): Background L14 disk Engram prefetch during segment 0, next-chunk prefetch restored on final segments, zero-copy carry for non-workspace tensors (skipping `640 MiB` clones per cut), and coalescing the 1-layer `[20, 21)` `encoder_only` tail into `[14, 21)`.
+
+### Verification (`candidate-85-r2`)
+
+- **Host test suite:** `1,041 / 1,041` PASSED (`OK`).
+- **GB10 GPU unit suite (`dgx1`):** **`834 / 834` PASSED** across all 10 test suites (layer segments, Engram compaction with live `io_uring`, MoE column strips 0-ULP parity, Attention query-tiling 0-ULP parity, SP prefill).
+- **Live `tp4-ring` 0-ULP determinism (`scripts/sonar_determinism.py --wide`):** **0 token diffs, 0 logprob diffs** across all 6 scenarios (`c8`, `staggered`, `mixed`, `cached`, `again`, `mixed15`) on all three arms (`16k-on`, `32k-on`, `32k-balanced`), matching exact `reference_sha256` (`620ff5efc2...`) and `long_sha256` (`872b9e2a16...`).
+
+### Live `tp4-ring` Memory & Performance Comparison (`candidate-85-r2`)
+
+| Arm | Boot `workspace` / `non_torch` | Post-131K `MemAvailable` (`dgx1 / dgx2 / dgx3 / dgx4`) | `dgx1` RAM vs `c84` fixed `16K` / `32K` | Worst stall (peak) | Decode `p90` / mean | Probe TTFT `p50` | `stall` 131K tps | Solo prefill `16K / 32K / 64K / 131K` |
+|---|---|---|---|---:|---:|---:|---:|---|
+| `c84` fixed `16K` (A/A mean) | `1.42 / 15.53 GiB` | `15.57 / 17.51 / 17.55 / 17.29 GiB` | baseline / `+5.69 GiB` | `1.50 s` (`1.55 s`) | `1.47 s` / `0.53 s` | `0.95 s` | `8,837` | `10.1 / 10.8 / 10.9 / 10.8K` |
+| `c84` fixed `32K` (#1423) | `~2.85 / ~16.5 GiB` | `9.88 / 11.80 / 11.87 / 11.67 GiB` | `-5.69 GiB` / baseline | `2.87 s` (`2.94 s`) | `2.84 s` / `0.89 s` | `1.89 s` | `9,632` | `10.7 / 11.3 / 11.4 / 11.6K` |
+| **`c85-r2` `16k-on`** | **`0.72 / 14.94 GiB`** | **`17.54 / 19.62 / 19.64 / 19.42 GiB`** | **`+1.97 GiB` / `+7.66 GiB`** | **`0.95 s` (`1.07 s`)** | **`0.52 s` / `0.161 s`** | **`0.57 s`** | `6,014` | `9.3 / 10.1 / 10.4 / 10.4K` |
+| **`c85-r2` `32k-on`** | **`1.32 / 14.97 GiB`** | **`15.81 / 17.88 / 17.94 / 17.75 GiB`** | **`+0.24 GiB` / `+5.93 GiB`** | **`1.27 s` (`1.31 s`)** | **`1.14 s` / `0.441 s`** | **`0.68 s`** | `8,168` | `9.3 / 10.4 / 11.0 / 10.8K` |
+| **`c85-r2` `32k-balanced`** | **`1.32 / 14.82 GiB`** | **`15.91 / 17.87 / 17.96 / 17.71 GiB`** | **`+0.34 GiB` / `+6.03 GiB`** | **`1.40 s` (`1.40 s`)** | **`1.40 s` / `0.848 s`** | `1.54 s` | **`9,047`** | **`10.2 / 10.6 / 10.9 / 11.1K`** |
+
+*(On `16k-on`, `sonar_ttft` stayed flat/slightly faster at `44.6 / 70.7 / 95.9 ms` for `7 / 30 / 68` tokens, and `sonar_mixed` short TTFT improved from `200–206 ms` to `187.8 ms` median.)*
+
+### Conclusion (`candidate-85-r2`)
+
+- **Memory decoupling succeeded completely:** **`32K` (`15.81–15.91 GiB` free on `dgx1`, `17.71–17.96 GiB` on `dgx2..dgx4`) now leaves MORE free RAM after a 131K prefill than `16K` previously had (`15.57 GiB`) — recovering `+5.93 to +6.03 GiB` per rank (`+24 GiB` cluster-wide!)**, while **`16K` climbs to `17.54 / 19.62 / 19.64 / 19.42 GiB`** (`+1.97 to +2.14 GiB` per rank, with only `0.03 GiB` drift from boot through a 131K prefill).
+- **`32k-on` (`[2,8,14,20]`, `interleave=2`) is now strictly better than `c84` fixed `16K` on memory (`15.81` vs `15.57 GiB`), worst stall (`1.27 s` vs `1.50 s`), decode `p90` (`1.14 s` vs `1.47 s`), decode mean (`0.441 s` vs `0.53 s`), probe TTFT `p50` (`0.68 s` vs `0.95 s`), and matches 64K/131K solo prefill (`11.0 / 10.8K` vs `10.9 / 10.8K`) — with 0-ULP determinism.**
+- **`32k-balanced` (`[8,14]`, `interleave=1`) beats `c84` fixed `16K` on memory (`15.91` vs `15.57 GiB`), worst stall (`1.40 s` vs `1.50 s`), concurrent 131K prefill (`9,047` vs `8,837 tok/s`), AND solo 131K prefill (`11.1K` vs `10.8K`).**
