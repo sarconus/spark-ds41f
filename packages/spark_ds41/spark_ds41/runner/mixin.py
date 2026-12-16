@@ -192,7 +192,7 @@ class SparkModelRunnerMixin:
         )
         if req_idx is None:
             return None
-        num_computed = int(req_states.num_computed_tokens.np[req_idx])
+        num_computed = int(req_states.num_computed_tokens_np[req_idx])
         return (
             req_id,
             req_idx,
