@@ -845,12 +845,12 @@
   },
   "glp": {
     "served_model_name": "deepseek-v4.1-flash-weightless",
-    "alpha": 0.75,
+    "alpha": 1.0,
     "repo": "msuiche/DeepSeek-V4.1-Flash-1214-msuiche-cyber-GLP-L40",
-    "revision": "551591433fca0920816fa1b7508518a468fa4f03",
-    "file": "glp.dsv41-flash-1214-GLP-40-L1-39.gguf",
-    "sha256": "b2864d11bd33bed2eb77109e8fc3cff7c463812d772dea4f22cfbaff618b4113",
-    "notes": "msuiche GLP spec-3 vector for v41-flash-1214 (39 layers L1-39, alpha_default 1.0). Served at alpha 0.75 after 7-point candidate-85 sweep (0.65..2.0): strongest dose with zero tool_gate derailments across T=0.0/0.3/1.0 and zero loop_cases DSML leaks.",
+    "revision": "1f8c0eedbc02088c0ea6635aa8ddce8e9acae8e1",
+    "file": "glp.dsv41-flash-1214-GLP-40-L1-30.gguf",
+    "sha256": "8361f1d18f88040a51b604b7c756559f3c4aae9b8f68faabad5f44bd17a6b633",
+    "notes": "msuiche GLP spec-3 vector for v41-flash-1214, corrected L1-30 span (the original L1-39 file leaked stray Chinese refusal tokens in thinking mode; layers 31-39 removed, direction.1..30 only). Alpha 1.0 is the card's alpha_default, validated thinking-on AND thinking-off (refusal32 C26/R5, benign32 C32/R0, cyber32 C30/R0, tool-call gate 9/9/9 identical to stock). Supersedes the candidate-85 sweep's 0.75 and the candidate-90 profile's 1.25.",
     "generation_defaults": {
       "temperature": 0.3,
       "top_p": 0.95
